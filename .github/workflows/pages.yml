@@ -10,13 +10,17 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: 拉取模拟器载荷
+      - name: 组装静态站点
         run: |
           set -e
           curl -fsSL -o /tmp/payload.zip https://aka.doubaocdn.com/s/CMULdPjbFx
@@ -29,7 +33,19 @@ jobs:
           echo cardputeradv.online > dist/CNAME
           ls -la dist
 
+      - name: 开启 Pages（如未开启）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "--- 查询现状"
+          gh api "repos/${GITHUB_REPOSITORY}/pages" 2>&1 | head -20 || true
+          echo "--- 尝试 POST 开启"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages" \
+            -f "source[branch]=gh-pages" -f "source[path]=/" 2>&1 | head -20 || true
+
       - name: 推送到 gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd dist
           git init -q -b gh-pages
@@ -38,15 +54,10 @@ jobs:
           git add -A
           git commit -q -m "deploy $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 确保 Pages 已开启并指向 gh-pages
+      - name: 触发 Pages 构建
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages" \
-            -f "source[branch]=gh-pages" -f "source[path]=/" 2>&1 || true
-          gh api -X PUT "repos/${GITHUB_REPOSITORY}/pages" \
-            -f "source[branch]=gh-pages" -f "source[path]=/" 2>&1 || true
-          gh api "repos/${GITHUB_REPOSITORY}/pages" 2>&1 || true
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" 2>&1 | head -20 || true
+          gh api "repos/${GITHUB_REPOSITORY}/pages" 2>&1 | head -20 || true
