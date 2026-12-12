@@ -1,0 +1,52 @@
+name: Build and Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉取模拟器载荷
+        run: |
+          set -e
+          curl -fsSL -o /tmp/payload.zip https://aka.doubaocdn.com/s/CMULdPjbFx
+          unzip -q /tmp/payload.zip -d /tmp/payload
+          rm -rf dist
+          mkdir -p dist
+          cp -a /tmp/payload/cardputerzero-emulator/web/. dist/
+          cp site/index.html dist/index.html
+          cp site/coi-sw.js dist/coi-sw.js
+          echo cardputeradv.online > dist/CNAME
+          ls -la dist
+
+      - name: 推送到 gh-pages
+        run: |
+          cd dist
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "deploy $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 确保 Pages 已开启并指向 gh-pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages" \
+            -f "source[branch]=gh-pages" -f "source[path]=/" 2>&1 || true
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/pages" \
+            -f "source[branch]=gh-pages" -f "source[path]=/" 2>&1 || true
+          gh api "repos/${GITHUB_REPOSITORY}/pages" 2>&1 || true
